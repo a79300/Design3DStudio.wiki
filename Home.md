@@ -49,7 +49,7 @@ graph TB
     end
     
     subgraph "Camada de Dados"
-        H[(Base de Dados MySQL)]
+        H[(Base de Dados SQL Server)]
         I[(Cache Redis)]
     end
     
@@ -147,7 +147,7 @@ A arquitetura do backend segue uma abordagem em camadas, promovendo a separaçã
 
 - **Camada de Repositório**: Fornece abstrações de acesso a dados para as entidades, implementa consultas especializadas para percorrer o grafo de lineage e mantém limites de transação. Otimiza padrões de acesso a dados para operações comuns e inclui repositórios de integração TRACES (partilhados pela camada de serviço e workers), além de repositórios de persistência de mensagens.
 
-- **Camada de Dados**: Utiliza uma Base de Dados MySQL para armazenamento persistente e Redis para cache de consultas frequentes. Kafka é usado para entrega e processamento de mensagens.
+- **Camada de Dados**: Utiliza uma Base de Dados SQL Server para armazenamento persistente e Redis para cache de consultas frequentes. Kafka é usado para entrega e processamento de mensagens.
 
 ### Padrões de Acesso a Dados
 
