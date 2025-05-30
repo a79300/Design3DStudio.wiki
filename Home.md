@@ -10,11 +10,13 @@ Este documento detalha a arquitetura do backend, cobrindo os seguintes aspetos:
 *   **Diagrama de Arquitetura**: Representação visual da estrutura geral e da camada de serviços.
 *   **Padrões Arquiteturais e Princípios de Design**: Descrição dos padrões e princípios que guiam o desenvolvimento do backend.
 *   **Interações entre Componentes**: Documentação das interações entre os diversos componentes do sistema.
-*   **Estrutura de Pastas do Backend**: Visão geral da organização dos diretórios e microsserviços.
 
 ## Diagrama de Arquitetura
 
 ### Arquitetura Geral
+
+O diagrama de Arquitetura Geral ilustra a visão de alto nível do sistema, mostrando como os diferentes componentes e camadas interagem entre si, desde os sistemas externos até a camada de dados. Ele detalha o fluxo de comunicação entre a API, a camada de serviço, o processamento de mensagens, a camada de repositório e a camada de dados, incluindo a base de dados SQL Server e o cache Redis.
+
 ```mermaid
 graph TB
     %% External Systems
@@ -158,20 +160,3 @@ A camada de acesso a dados foi desenhada para garantir um acesso eficiente, segu
 - **Técnicas de Otimização de Queries**: Escrita de queries nativas ou personalizadas nos repositórios quando as operações exigem maior eficiência ou complexidade. Utilização de projeções parciais, análise e melhoria de planos de execução, utilização adequada de índices e paginação de resultados.
 
 - **Gestão de Transações**: Utilização de anotações declarativas (@Transactional) para definir os limites das transações nos métodos de serviço. Separação clara entre métodos de leitura (transações read-only) e métodos de escrita (commit/rollback). As transações são propagadas de forma controlada, e em cenários críticos, são definidos comportamentos específicos para rollback de exceções.
-
-## Estrutura de Pastas do Backend
-
-A estrutura de pastas do backend reflete uma arquitetura baseada em microsserviços e bibliotecas partilhadas. Cada pasta de nível superior no diretório raiz do projeto representa um componente distinto do sistema backend.
-
-Com base na estrutura visualizada, os principais diretórios incluem:
-
-*   `dds-management-service`: Serviço responsável pela gestão de DDS (Due Diligence Statements).
-*   `internal-reference-service`: Serviço para gestão de referências internas.
-*   `library-common`: Biblioteca com código comum partilhado entre os serviços.
-*   `library-domain`: Biblioteca contendo modelos de domínio partilhados.
-*   `library-traces-client`: Cliente para interação com a API TRACES.
-*   `traceability-event-service`: Serviço para processamento de eventos de rastreabilidade.
-*   `traces-submission-worker-service`: Serviço worker para submissão de dados ao TRACES.
-*   `upstream-document-service`: Serviço relacionado com documentos a montante.
-
-Esta organização facilita a modularidade, o desenvolvimento independente e a escalabilidade dos diferentes componentes do backend.
