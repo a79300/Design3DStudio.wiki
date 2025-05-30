@@ -1,4 +1,16 @@
-# 3.1 Arquitetura do Backend
+---
+aliases:
+  - Architecture
+chapter: Backend Documentation
+title: 3.1 Arquitetura
+---
+
+Este documento detalha a arquitetura do backend, cobrindo os seguintes aspetos:
+
+*   **Diagrama de Arquitetura**: Representação visual da estrutura geral e da camada de serviços.
+*   **Padrões Arquiteturais e Princípios de Design**: Descrição dos padrões e princípios que guiam o desenvolvimento do backend.
+*   **Interações entre Componentes**: Documentação das interações entre os diversos componentes do sistema.
+*   **Estrutura de Pastas do Backend**: Visão geral da organização dos diretórios e microsserviços.
 
 ## Diagrama de Arquitetura
 
@@ -147,152 +159,19 @@ A camada de acesso a dados foi desenhada para garantir um acesso eficiente, segu
 
 - **Gestão de Transações**: Utilização de anotações declarativas (@Transactional) para definir os limites das transações nos métodos de serviço. Separação clara entre métodos de leitura (transações read-only) e métodos de escrita (commit/rollback). As transações são propagadas de forma controlada, e em cenários críticos, são definidos comportamentos específicos para rollback de exceções.
 
-## Interações entre Componentes
+## Estrutura de Pastas do Backend
 
-As interações entre os componentes do backend e com sistemas externos são cruciais para o funcionamento da solução. Estas interações seguem padrões bem definidos para garantir segurança, fiabilidade e escalabilidade.
+A estrutura de pastas do backend reflete uma arquitetura baseada em microsserviços e bibliotecas partilhadas. Cada pasta de nível superior no diretório raiz do projeto representa um componente distinto do sistema backend.
 
-### Pontos de Integração
+Com base na estrutura visualizada, os principais diretórios incluem:
 
-- **Integração com o Frontend**: A comunicação entre o frontend (React) e o backend é realizada exclusivamente via APIs RESTful, utilizando Axios para chamadas HTTP. A autenticação do utilizador é feita através de OpenID Connect (OIDC) com o Authorization Code Flow com PKCE, gerido via Keycloak, que autentica contra o diretório LDAP empresarial. O Access Token (JWT) é incluído em todas as chamadas ao backend para autenticação e autorização.
+*   `dds-management-service`: Serviço responsável pela gestão de DDS (Due Diligence Statements).
+*   `internal-reference-service`: Serviço para gestão de referências internas.
+*   `library-common`: Biblioteca com código comum partilhado entre os serviços.
+*   `library-domain`: Biblioteca contendo modelos de domínio partilhados.
+*   `library-traces-client`: Cliente para interação com a API TRACES.
+*   `traceability-event-service`: Serviço para processamento de eventos de rastreabilidade.
+*   `traces-submission-worker-service`: Serviço worker para submissão de dados ao TRACES.
+*   `upstream-document-service`: Serviço relacionado com documentos a montante.
 
-- **Integração com Sistemas Externos**:
-  - **API TRACES (Comissão Europeia)**: A integração com a API TRACES é assíncrona e permite cumprir os requisitos regulamentares da EUDR. A autenticação é feita via Access Token JWT obtido através do Client Credentials Flow do OAuth 2.0. Mensagens são estruturadas em XML/JSON e validadas por esquemas XSD. Uma biblioteca interna partilhada encapsula a gestão de autenticação, envio/validação de mensagens, tratamento de erros e logging.
-  - **Keycloak + LDAP**: O backend integra-se com o Keycloak para autenticar utilizadores e serviços contra um diretório LDAP corporativo. Utilizadores humanos autenticam-se via OIDC, enquanto serviços M2M utilizam Client ID/Secret para obter Access Tokens JWT. Os tokens são validados pelo backend através de middleware no Spring Security.
-  - **Sistemas ERP**: Sistemas de ERP comunicam com a API de Rastreabilidade utilizando o modelo Client Credentials Flow do OAuth 2.0, com autenticação via Keycloak e LDAP.
-  - **Apache Kafka**: Utilizado como plataforma de mensageria distribuída para suportar integrações assíncronas e com elevado desacoplamento. Permite comunicação assíncrona entre microserviços, garantindo tolerância a falhas e reprocessamento. Mensagens persistidas em tópicos garantem rastreabilidade e fiabilidade.
-
-### Padrões de Fluxo de Dados
-
-- **Fluxo de Criação de Referência Assíncrona**: Este fluxo é utilizado para operações que envolvem a plataforma TRACES, onde a referência interna é criada imediatamente e a integração com o TRACES ocorre de forma assíncrona.
-
-```mermaid
-sequenceDiagram
-    participant ERP as Sistema ERP
-    participant API as Camada API
-    participant SVC as Camada de Serviço
-    participant MSG as Message Broker
-    participant WRK as Serviço Worker
-    participant REPO as Repositório TRACES
-    participant TRACES as Plataforma EU TRACES
-    participant DB as Base de Dados MySQL
-    
-    ERP->>API: Submeter Criação de Referência
-    API->>SVC: Processar Pedido
-    SVC->>DB: Criar DDS & Referência Interna (estado SUBMITTED)
-    SVC->>MSG: Produzir Evento de Submissão DDS
-    SVC->>API: Retornar ID de Referência Interna + ID de Pedido
-    API->>ERP: Retornar Resposta com Referência Interna
-    
-    MSG->>WRK: Consumir Evento
-    WRK->>REPO: Processar Integração TRACES
-    REPO->>TRACES: SOAP: submitDds
-    TRACES->>REPO: Retornar RN/VN
-    REPO->>WRK: Retornar Resultado
-    WRK->>DB: Atualizar DDS com RN/VN e Estado (AVAILABLE)
-    
-    Note over ERP,DB: Cliente pode fazer polling do estado
-    ERP->>API: Polling do Estado (por ID de Referência ou ID de Pedido)
-    API->>SVC: Obter Estado da Operação
-    SVC->>DB: Consultar Estado
-    DB->>SVC: Retornar Estado Atual
-    SVC->>API: Retornar Estado com RN/VN se AVAILABLE
-    API->>ERP: Retornar Resposta de Estado
-```
-
-- **Fluxo de Operação TRACES Iniciada pelo Serviço**: Embora a camada de serviço possa realizar operações TRACES diretas usando os repositórios partilhados, todas as operações expostas para o cliente ainda seguem o padrão assíncrono com a criação imediata de referência internas.
-
-```mermaid
-sequenceDiagram
-    participant SVC as Camada de Serviço
-    participant REPO as Repositório TRACES
-    participant TRACES as Plataforma EU TRACES
-    participant DB as Base de Dados MySQL
-    
-    SVC->>REPO: Integração TRACES Direta
-    REPO->>TRACES: Operação SOAP
-    TRACES->>REPO: Retornar Resultado
-    REPO->>SVC: Retornar Resposta
-    SVC->>DB: Atualizar Entidades
-```
-
-- **Fluxo de Pesquisa de Lineage**: Este fluxo permite a visualização da cadeia de custódia e rastreabilidade dos produtos.
-
-```mermaid
-erDiagram
-    due_diligence_stmt {
-        uuid dds_id PK
-        varchar dds_identifier
-        varchar reference_number
-        varchar verification_number
-        varchar status
-        varchar issuer
-        varchar activity_type
-        date statement_date
-        varchar operator_name
-        varchar operator_vat
-        timestamptz created_at
-        varchar created_by
-    }
-    
-    reference {
-        uuid ref_id PK
-        uuid dds_id FK
-        char ref_type
-        varchar status
-        timestamptz created_at
-    }
-    
-    ref_lineage {
-        uuid child_ref_id PK,FK
-        uuid parent_ref_id PK,FK
-        timestamptz created_at
-    }
-    
-    doc_reference_link {
-        varchar system_code PK
-        varchar doc_id PK
-        uuid ref_id PK,FK
-        timestamptz created_at
-    }
-    
-    site_reference_balance {
-        varchar site_code PK
-        uuid ref_id PK,FK
-        varchar commodity_type
-        numeric qty_on_hand
-        varchar uom
-        timestamptz last_txn_ts
-    }
-    
-    integration_request {
-        uuid request_id PK
-        varchar request_type
-        varchar operation_type
-        varchar status
-        int retry_count
-        text payload
-        text error_details
-        uuid correlation_id
-        timestamptz created_at
-        timestamptz updated_at
-        timestamptz completed_at
-    }
-    
-    entity_request_link {
-        uuid request_id PK,FK
-        uuid entity_id PK
-        varchar entity_type
-        timestamptz created_at
-    }
-    
-    due_diligence_stmt ||--o{ reference : "owns"
-    reference ||--o{ ref_lineage : "is_parent_of"
-    reference ||--o{ ref_lineage : "is_child_of"
-    reference ||--o{ doc_reference_link : "is_referenced_by"
-    reference ||--o{ site_reference_balance : "has_balance_at"
-    integration_request ||--o{ entity_request_link : "relates_to"
-    due_diligence_stmt ||--o{ entity_request_link : "referenced_by"
-    reference ||--o{ entity_request_link : "referenced_by"
-```
-
-Este modelo forma uma estrutura de _directed acyclic graph_ (DAG) através da tabela `ref_lineage`, com referências internas utilizáveis imediatamente, permitindo a travessia ascendente e descendente, reconstrução completa do caminho de _lineage_ e validação de balanço de massa ao longo da cadeia de abastecimento.
+Esta organização facilita a modularidade, o desenvolvimento independente e a escalabilidade dos diferentes componentes do backend.
