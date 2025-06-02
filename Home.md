@@ -72,68 +72,11 @@ graph TB
     M --> H
     D <-->|Operações de Cache| I
 ```
+---
 
-### Camada de Serviços
-```mermaid
-graph TB
-    %% External Systems
-    subgraph EXT["External Systems"]
-        ERP["ERP Systems<br/>(SAP, 3C, PPMS)"]
-        TRACES["TRACES NT<br/>(EU System)"]
-    end
+## Interações entre Componentes
 
-    %% Authentication
-    KC["Keycloak<br/>Auth Service"]
-
-    %% Core Services
-    subgraph CORE["Core Services"]
-        IRS["IRS<br/>Reference Manager<br/>(Orchestrator)"]
-        DDSMS["DDSMS<br/>DDS Manager"]
-        TSWS["TSWS<br/>TRACES Worker"]
-        UDS["UDS<br/>Document Manager"]
-        TES["TES<br/>Event Logger"]
-    end
-
-    %% Infrastructure
-    KAFKA["Kafka<br/>Message Broker"]
-    DB["Microsoft SQL Server<br/>Database"]
-
-    %% Connections
-    ERP --> KC
-    KC -.-> ERP
-    
-    ERP --> IRS
-    IRS <--> DDSMS
-    IRS <--> UDS
-    IRS --> TES
-    
-    DDSMS <--> KAFKA
-    KAFKA <--> TSWS
-    TSWS <--> TRACES
-    
-    DDSMS --> TES
-    UDS --> TES
-    TSWS --> TES
-    
-    IRS --> DB
-    DDSMS --> DB
-    TSWS --> DB
-    UDS --> DB
-    TES --> DB
-
-    %% Styling
-    classDef external fill:#ffcccc,stroke:#ff0000,stroke-width:2px
-    classDef auth fill:#ccffcc,stroke:#00cc00,stroke-width:2px
-    classDef core fill:#cceeff,stroke:#0066cc,stroke-width:2px
-    classDef infra fill:#f0f0f0,stroke:#666666,stroke-width:2px
-
-    class ERP,TRACES external
-    class KC auth
-    class IRS,DDSMS,TSWS,UDS,TES core
-    class KAFKA,DB infra
-```
-
-## Padrões Arquiteturais e Princípios de Design
+### Padrões Arquiteturais e Princípios de Design
 
 A arquitetura do backend segue uma abordagem em camadas, promovendo a separação de responsabilidades, modularidade e escalabilidade. Os principais padrões e princípios de design incluem:
 
