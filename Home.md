@@ -1,110 +1,194 @@
 ---
-
 aliases:
-  - Architecture
+   - Service Layer
 chapter: Backend Documentation
-title: 3.1 Arquitetura
+title: 3.8 Camada de Serviços
+---
+
+A Camada de Serviços é responsável por encapsular a lógica de negócio da solução de rastreabilidade, atuando como ponte entre os controladores de API e as integrações com sistemas externos ou persistência de dados. Cada serviço aplica boas práticas de design, garantindo **reutilização, testabilidade e separação de responsabilidades**.
+
+A arquitetura organiza os serviços de forma modular e orientada a responsabilidades, com uso extensivo de eventos de negócio e comunicação assíncrona entre componentes.
 
 ---
 
-Este subcapítulo descreve a arquitetura do backend da Solução de Rastreabilidade, proporcionando uma visão clara da estrutura do sistema, dos padrões arquiteturais aplicados e das principais interações entre os seus componentes. Destina-se a membros da equipa que pretendem compreender o desenho técnico subjacente à solução.
+## Arquitetura da Camada de Serviços
 
----
+Cada serviço implementa funcionalidades específicas com foco coeso e atua como orquestrador (IRS) ou processador especializado (DDSMS, TSWS).
 
-## Diagrama de Arquitetura
+### Padrões de Design
 
-A arquitetura segue uma abordagem em camadas, com separação clara de responsabilidades e integração com mecanismos de cache e comunicação assíncrona. O diagrama seguinte fornece uma representação de alto nível da estrutura do backend:
+* **Service-Oriented Design** – Serviços organizados por responsabilidades de negócio.
+* **Transaction Script** – Métodos de serviço encapsulam fluxos completos de negócio.
+* **DTOs (Data Transfer Objects)** – Utilizados para isolamento e validação de entrada/saída.
+* **Event Logging (TES)** – Eventos emitidos para garantir rastreabilidade.
+* **Orquestração vs. Coreografia** – A IRS orquestra, enquanto DDSMS e TSWS atuam de forma assíncrona e desacoplada.
+
+### Diagrama de Componentes
+
+O diagrama abaixo ilustra a organização e as interações entre os serviços e sistemas externos:
 
 ```mermaid
 graph TB
-    subgraph EXT["Sistemas Externos e Frontend"]
-        ERP["Sistemas Terceiros<br/>(ex: SAP, plataformas externas)"]
-        Frontend["Aplicação de Frontend"]
+    %% External Systems
+    subgraph EXT["External Systems"]
+        ERP["ERP Systems<br/>(SAP, 3C, PPMS)"]
+        TRACES["TRACES NT<br/>(EU System)"]
     end
 
-    subgraph "Camada de API"
-        API["REST API"]
+    %% Authentication
+    KC["Keycloak<br/>Auth Service"]
+
+    %% Core Services
+    subgraph CORE["Core Services"]
+        IRS["IRS<br/>Reference Manager<br/>(Orchestrator)"]
+        DDSMS["DDSMS<br/>DDS Manager"]
+        TSWS["TSWS<br/>TRACES Worker"]
+        UDS["UDS<br/>Document Manager"]
+        TES["TES<br/>Event Logger"]
     end
 
-    subgraph "Camada de Serviço"
-        Servicos["Serviços de Negócio"]
-        Produtores["Produtores de Eventos"]
+    %% Infrastructure
+    KAFKA["Kafka<br/>Message Broker"]
+    DB["Microsoft SQL Server<br/>Database"]
+
+    %% Connections
+    ERP --> KC
+    KC -.-> ERP
+
+    ERP --> IRS
+    IRS <--> DDSMS
+    IRS <--> UDS
+    IRS --> TES
+
+    DDSMS <--> KAFKA
+    KAFKA <--> TSWS
+    TSWS <--> TRACES
+
+    DDSMS --> TES
+    UDS --> TES
+    TSWS --> TES
+
+    IRS --> DB
+    DDSMS --> DB
+    TSWS --> DB
+    UDS --> DB
+    TES --> DB
+
+    %% Styling
+    classDef external fill:#ffcccc,stroke:#ff0000,stroke-width:2px
+    classDef auth fill:#ccffcc,stroke:#00cc00,stroke-width:2px
+    classDef core fill:#cceeff,stroke:#0066cc,stroke-width:2px
+    classDef infra fill:#f0f0f0,stroke:#666666,stroke-width:2px
+
+    class ERP,TRACES external
+    class KC auth
+    class IRS,DDSMS,TSWS,UDS,TES core
+    class KAFKA,DB infra
+````
+
+---
+
+## Principais Serviços e Responsabilidades
+
+| Serviço                              | Responsabilidades                                                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| **IRS – Internal Reference Service** | Orquestra derivações, transferências e movimentações de referências internas. Garante integridade de dados e regras de negócio. |
+| **DDSMS – DDS Management Service**   | Criação, persistência e gestão de submissões DDS. Coordena envios via Kafka para o TRACES Worker.                               |
+| **TSWS – TRACES Submission Worker**  | Consumidor Kafka que realiza chamadas SOAP ao TRACES NT, lida com confirmações e envia atualizações de estado.                  |
+| **UDS – Document Service**           | Associado a documentos (PDFs, certificados, etc.) relevantes aos fluxos de rastreabilidade.                                     |
+| **TES – Traceability Event Service** | Registra eventos de negócio com granularidade e estrutura para fins de auditoria e observabilidade.                             |
+
+---
+
+## Interações e Fluxos de Serviço
+
+O diagrama de sequência abaixo representa o fluxo completo de um cenário de transferência intercompany com DDS e integração ao TRACES:
+
+```mermaid
+sequenceDiagram
+    participant SAP as SAP MM<br/>(M2M Client)
+    participant KC as Keycloak<br/>(Auth)
+    participant IRS as Internal Reference<br/>Service (IRS)
+    participant TES as Traceability Event<br/>Service (TES)
+    participant DDSMS as DDS & TRACES<br/>Management Service
+    participant KAFKA as Kafka<br/>(Message Broker)
+    participant TSWS as TRACES Submission<br/>Worker Service
+    participant TRACES as TRACES NT<br/>(External System)
+
+    Note over SAP, TRACES: Inter-company Transfer: NPF Pallet → TNC Ownership
+    Note over SAP, TRACES: Original: irs-uuid-pallet-npf-001 → New: irs-uuid-pallet-tnc-002
+
+    rect rgb(240, 248, 255)
+        SAP->>KC: OAuth 2.0<br/>(JWT)
+        KC-->>SAP: JWT Token
     end
 
-    subgraph "Mensageria e Processamento"
-        Broker["Message Broker"]
-        Worker1["Worker: Integrações"]
-        Worker2["Worker: Persistência"]
-        Worker3["Worker: Consultas"]
-        Worker4["Worker: Registos e Auditoria"]
+    rect rgb(248, 255, 248)
+        SAP->>+IRS: Derive Reference<br/>(SALE_INTERCOMPANY)
+        IRS->>TES: Log INIT Event
     end
 
-    subgraph "Camada de Repositório"
-        Repos["Repositórios<br/>(Entidades, Integração, Consultas)"]
+    rect rgb(255, 248, 240)
+        IRS: Processa derivação,<br/>atualiza referências, cria transações
     end
 
-    subgraph "Camada de Dados"
-        DB[(Base de Dados Relacional)]
-        Cache[(Cache Redis / In-Memory)]
+    rect rgb(255, 240, 255)
+        IRS->>+DDSMS: Solicita DDS para nova referência
+        DDSMS->>TES: DDS_REQUEST_RECEIVED
+        DDSMS->>KAFKA: Enfileira Task
+        DDSMS->>TES: DDS_TASK_QUEUED
+        DDSMS-->>-IRS: Status inicial
     end
 
-    ERP -->|"Operações de Escrita"| API
-    Frontend -->|"Consultas e Submissões"| API
-    API --> Servicos
-    Servicos --> Repos
-    Servicos --> Cache
-    Servicos --> Produtores
-    Produtores --> Broker
-    Broker --> Worker1
-    Broker --> Worker2
-    Broker --> Worker3
-    Broker --> Worker4
-    Worker1 --> Repos
-    Worker2 --> Repos
-    Worker3 --> Repos
-    Worker4 --> Repos
-    Repos --> DB
-    Servicos <-->|Operações de Leitura/Escrita em Cache| Cache
+    rect rgb(248, 255, 248)
+        IRS->>TES: Log DDS Requested
+        IRS-->>-SAP: Referência derivada retornada
+    end
+
+    rect rgb(240, 255, 240)
+        KAFKA->>+TSWS: Task DDS
+        TSWS->>+TRACES: submitDds (SOAP)
+        TRACES-->>-TSWS: DDS Identifier
+        TSWS->>KAFKA: Result (Success)
+    end
+
+    rect rgb(255, 248, 240)
+        KAFKA->>+DDSMS: Resultado
+        DDSMS->>TES: DDS_SUBMITTED_TO_TRACES
+    end
+
+    rect rgb(255, 255, 240)
+        SAP->>IRS->>DDSMS: Polling por status EUDR
+        DDSMS-->>IRS-->>SAP: EUDR RN (se disponível)
+    end
+
+    rect rgb(248, 248, 255)
+        TSWS->>TRACES: Poll final
+        TRACES-->>TSWS: EUDR RN final
+        TSWS->>KAFKA->>DDSMS: Status Final
+    end
 ```
 
 ---
 
-## Padrões Arquiteturais e Princípios de Design
+## Gestão de Transações
 
-A solução implementa uma arquitetura modular e escalável, baseada nos seguintes princípios:
+### Níveis de Garantia de Consistência
 
-### Organização em Camadas
+1. **Transações Atômicas**
 
-* **Camada de API**: Responsável por expor endpoints REST, tratar validações e encaminhar as requisições para os serviços internos.
-* **Camada de Serviço**: Contém a lógica de negócio principal, gere transações e integrações, e coordena o acesso a repositórios e cache.
-* **Camada de Mensageria**: Utiliza um broker (como Kafka) para publicar e consumir mensagens, permitindo processamento assíncrono e tolerância a falhas.
-* **Camada de Repositório**: Fornece uma interface consistente para acesso a dados, aplicando padrões como Repository e, quando necessário, DAO.
-* **Camada de Dados**: Responsável pela persistência de longo prazo (base de dados relacional) e armazenamento temporário ou frequente (Redis).
+   * Aplicadas na IRS, DDSMS e UDS.
+   * Utilização do mecanismo nativo de transações do SQL Server para persistência.
 
-### Princípios e Padrões Aplicados
+2. **Processamento Assíncrono**
 
-* **Separação de Responsabilidades**: Cada componente possui um papel claro, facilitando testes, manutenção e escalabilidade.
-* **Orientação a Eventos**: Comunicação assíncrona desacoplada, baseada em eventos de negócio.
-* **Repository Pattern**: Encapsulamento do acesso a dados e queries especializadas.
-* **DTOs e Mapeadores**: Abstração entre dados persistentes e dados expostos.
-* **Gestão de Transações**: Uso de transações declarativas, com controlo rigoroso sobre escrita, leitura e rollback.
-* **Optimização de Acesso a Dados**: Aplicação de técnicas como uso de índices, paginação, e queries nativas quando necessário.
+   * DDSMS e TSWS interagem via Kafka, garantindo resiliência e desacoplamento.
+   * DDSMS trata idempotência e reprocessamento em caso de falha.
 
----
+3. **Eventual Consistency**
 
-## Interações entre Componentes
+   * A consistência entre o estado interno e o TRACES NT é eventual e controlada via polling e callbacks do TSWS.
 
-A arquitetura promove interações controladas, escaláveis e resilientes entre os seus componentes:
+4. **Event Logging**
 
-* **Camada de API** atua como porta de entrada para pedidos externos, tratando validações e encaminhando chamadas para os serviços apropriados.
-* A **Camada de Serviço** executa a lógica de negócio e atua como coordenadora dos fluxos de dados. Esta camada também gere o acesso a repositórios e cache e produz eventos para operações que serão processadas de forma assíncrona.
-* A comunicação assíncrona é gerida por um **Message Broker**, que garante entrega fiável e permite o desacoplamento entre quem envia (produtor) e quem processa (consumidor).
-* **Workers especializados** consomem mensagens do broker e executam tarefas como:
-
-  * Integrações com sistemas externos.
-  * Escrita e transformação de dados em lote.
-  * Execução de consultas personalizadas.
-  * Geração de logs, auditoria e notificações.
-* Os **Repositórios** centralizam a lógica de acesso a dados, com suporte a entidades do domínio, integração com sistemas externos (ex: via SOAP), e consultas analíticas complexas.
-* O **sistema de cache** (Redis) é utilizado tanto para melhorar a performance de leitura como para armazenar estados temporários (ex: status de processamento de pedidos).
-* As **operações críticas** seguem um modelo transacional com controlo de consistência e suporte a rollback, garantindo a integridade dos dados em caso de falha.
+   * TES atua como trilha de auditoria e base para debugging de fluxos.
