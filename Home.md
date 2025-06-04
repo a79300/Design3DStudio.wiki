@@ -129,7 +129,7 @@ sequenceDiagram
     end
 
     rect rgb(255, 248, 240)
-        IRS: Processa derivação,<br/>atualiza referências, cria transações
+        IRS->>IRS: Processa derivação,<br/>atualiza referências, cria transações
     end
 
     rect rgb(255, 240, 255)
@@ -158,14 +158,17 @@ sequenceDiagram
     end
 
     rect rgb(255, 255, 240)
-        SAP->>IRS->>DDSMS: Polling por status EUDR
-        DDSMS-->>IRS-->>SAP: EUDR RN (se disponível)
+        SAP->>IRS: Poll status EUDR
+        IRS->>DDSMS: Poll status EUDR
+        DDSMS-->>IRS: EUDR RN (se disponível)
+        IRS-->>SAP: EUDR RN
     end
 
     rect rgb(248, 248, 255)
         TSWS->>TRACES: Poll final
         TRACES-->>TSWS: EUDR RN final
-        TSWS->>KAFKA->>DDSMS: Status Final
+        TSWS->>KAFKA: Status Final
+        KAFKA->>DDSMS: Status Final
     end
 ```
 
