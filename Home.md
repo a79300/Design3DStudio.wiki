@@ -322,299 +322,56 @@ As regras de validação são mantidas como parte do esquema geral:
    - Regras de validação dependem da versão do _schema_
    - Compatibilidade retroativa para versões mais antigas
    - Compatibilidade futura para versões mais recentes
-2. **Registo de Esquema (TBD)**:
+2. **Registo de Esquema**:
    - Repositório central de regras de validação por versão
    - Documentação de campos obrigatórios e opcionais
    - Histórico de alterações de regras de validação
 
 ## Registo de Esquema
 
-O Registo de Esquema é um componente centralizado que gere as definições de esquemas de mensagens e as regras de validação associadas, assegurando consistência e versionamento adequado ao longo do ciclo de vida da aplicação.
-
-### Arquitetura do Registo de Esquema
-
-```mermaid
-graph TD
-    A[Schema Registry] --> B[Esquemas de Mensagem]
-    A --> C[Regras de Validação]
-    A --> D[Metadados de Versão]
-    
-    B --> B1[Esquemas JSON Schema]
-    B --> B2[Esquemas Avro]
-    B --> B3[Esquemas de Payload]
-    
-    C --> C1[Validações por Versão]
-    C --> C2[Compatibilidade]
-    C --> C3[Regras de Migração]
-    
-    D --> D1[Histórico de Alterações]
-    D --> D2[Matriz de Compatibilidade]
-    D --> D3[Documentação de API]
-    
-    E[Kafka Connect] --> A
-    F[API Gateway] --> A
-    G[Message Processors] --> A
-```
+O Registo de Esquema centraliza a gestão de definições de esquemas de mensagens e regras de validação associadas.
 
 ### Estrutura de Versionamento
 
-| **Versão** | **Formato** | **Compatibilidade** | **Descrição** |
-|------------|-------------|---------------------|---------------|
-| v1.0.x | Patch | Retroativa e Futura | Correções de bugs, clarificações |
-| v1.x.0 | Minor | Retroativa | Adição de campos opcionais |
-| vx.0.0 | Major | Quebra compatibilidade | Alterações estruturais significativas |
+| **Versão** | **Compatibilidade** | **Descrição** |
+|------------|---------------------|---------------|
+| v1.0.x | Retroativa e Futura | Correções de bugs, clarificações |
+| v1.x.0 | Retroativa | Adição de campos opcionais |
+| vx.0.0 | Quebra compatibilidade | Alterações estruturais significativas |
 
-### Esquemas de Mensagem por Domínio
+### Esquemas Principais
 
-#### Esquemas DDS (Due Diligence Statement)
+#### DDS Message Schema
 ```json
 {
   "name": "dds-message-schema",
   "version": "1.2.0",
-  "type": "object",
-  "properties": {
-    "messageId": {"type": "string", "format": "uuid"},
-    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
-    "timestamp": {"type": "string", "format": "date-time"},
-    "payload": {
-      "$ref": "#/definitions/DDSPayload"
-    }
-  },
-  "required": ["messageId", "version", "timestamp", "payload"],
-  "additionalProperties": false
+  "required": ["messageId", "version", "timestamp", "payload"]
 }
 ```
 
-#### Esquemas de Referência
+#### Reference Message Schema
 ```json
 {
-  "name": "reference-message-schema",
+  "name": "reference-message-schema", 
   "version": "1.1.0",
-  "type": "object",
-  "properties": {
-    "messageId": {"type": "string", "format": "uuid"},
-    "correlationId": {"type": "string", "format": "uuid"},
-    "refType": {"type": "string", "enum": ["RN", "INT"]},
-    "operation": {"type": "string", "enum": ["CREATE", "UPDATE", "CANCEL"]},
-    "payload": {
-      "$ref": "#/definitions/ReferencePayload"
-    }
-  }
+  "required": ["messageId", "correlationId", "refType", "payload"]
 }
 ```
 
-### Regras de Validação por Versão
+### Validação por Versão
 
-#### Validação Específica por Versão
-| **Versão Schema** | **Regras Aplicáveis** | **Campos Obrigatórios** | **Validações Específicas** |
-|-------------------|----------------------|-------------------------|----------------------------|
-| v1.0.x | Validação básica | messageId, timestamp | Formato UUID, ISO 8601 |
-| v1.1.x | + Correlação | + correlationId | Rastreabilidade de pedidos |
-| v1.2.x | + Metadados EUDR | + eudrCompliance | Validação regulamentar |
-| v2.0.x | Reestruturação | Novos campos obrigatórios | Quebra de compatibilidade |
+| **Versão** | **Campos Obrigatórios** | **Validações Específicas** |
+|------------|-------------------------|----------------------------|
+| v1.0.x | messageId, timestamp | Formato UUID, ISO 8601 |
+| v1.1.x | + correlationId | Rastreabilidade de pedidos |
+| v1.2.x | + eudrCompliance | Validação regulamentar |
 
-#### Matriz de Compatibilidade
-```mermaid
-graph LR
-    A[v1.0] --> B[v1.1]
-    B --> C[v1.2]
-    C --> D[v1.3]
-    D -.->|Breaking Change| E[v2.0]
-    
-    subgraph "Retrocompatível"
-        A
-        B 
-        C
-        D
-    end
-    
-    subgraph "Nova Geração"
-        E
-    end
-```
+### Implementação
 
-### Gestão de Histórico de Alterações
-
-#### Rastreamento de Alterações
-```sql
-CREATE TABLE schema_version_history (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT,
-    schema_name VARCHAR(255) NOT NULL,
-    version VARCHAR(50) NOT NULL,
-    compatibility_level ENUM('BACKWARD', 'FORWARD', 'FULL', 'NONE') NOT NULL,
-    change_description TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    created_by VARCHAR(100) NOT NULL,
-    schema_definition JSON NOT NULL,
-    validation_rules JSON,
-    migration_script TEXT,
-    status ENUM('DRAFT', 'ACTIVE', 'DEPRECATED', 'RETIRED') DEFAULT 'DRAFT',
-    UNIQUE KEY uk_schema_version (schema_name, version)
-);
-```
-
-### Validação Dinâmica por Esquema
-
-#### Configuração de Validação
-```yaml
-validation:
-  schemas:
-    dds-message:
-      v1.0:
-        strict: true
-        required_fields: ["messageId", "timestamp"]
-        custom_validators: ["ddsPrimaryValidator"]
-      v1.1:
-        strict: true
-        required_fields: ["messageId", "timestamp", "correlationId"]
-        custom_validators: ["ddsPrimaryValidator", "correlationValidator"]
-      v1.2:
-        strict: true
-        required_fields: ["messageId", "timestamp", "correlationId", "eudrCompliance"]
-        custom_validators: ["ddsPrimaryValidator", "correlationValidator", "eudrComplianceValidator"]
-  
-  compatibility:
-    default_policy: "BACKWARD"
-    validation_timeout: "30s"
-    cache_ttl: "5m"
-```
-
-### Integração com Ferramentas de Desenvolvimento
-
-#### Plugin para Flyway
-```sql
--- V1_2_0__add_schema_registry_tables.sql
-CREATE TABLE schema_registry (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT,
-    schema_name VARCHAR(255) NOT NULL,
-    current_version VARCHAR(50) NOT NULL,
-    description TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uk_schema_name (schema_name)
-);
-
-INSERT INTO schema_registry (schema_name, current_version, description) VALUES
-('dds-message', '1.2.0', 'Esquema para mensagens de Due Diligence Statement'),
-('reference-message', '1.1.0', 'Esquema para mensagens de Referência'),
-('integration-request', '1.0.0', 'Esquema para pedidos de integração');
-```
-
-#### Validação no Pipeline CI/CD
-```yaml
-# .gitlab-ci.yml
-schema_validation:
-  stage: validate
-  script:
-    - schema-registry validate --schema-dir schemas/
-    - schema-registry compatibility-check --version ${CI_COMMIT_TAG}
-    - schema-registry generate-docs --output docs/schemas/
-  only:
-    - merge_requests
-    - main
-```
-
-### Estratégia de Migração de Esquemas
-
-#### Plano de Migração Automatizada
-```json
-{
-  "migration": {
-    "from_version": "1.1.0",
-    "to_version": "1.2.0",
-    "migration_type": "ADDITIVE",
-    "backwards_compatible": true,
-    "migration_steps": [
-      {
-        "step": 1,
-        "action": "ADD_FIELD",
-        "field": "eudrCompliance",
-        "default_value": null,
-        "required": true
-      },
-      {
-        "step": 2,
-        "action": "UPDATE_VALIDATION",
-        "validator": "eudrComplianceValidator",
-        "config": {"strict_mode": true}
-      }
-    ],
-    "rollback_script": "migration_rollback_v1_2_0.sql"
-  }
-}
-```
-
-### Monitorização e Alertas
-
-#### Métricas do Registo de Esquema
-- **Taxa de utilização por versão de esquema**
-- **Tempo de validação médio por esquema**
-- **Falhas de compatibilidade por período**
-- **Adoção de novas versões de esquema**
-- **Alertas para esquemas obsoletos**
-
-#### Dashboard de Monitorização
-```mermaid
-graph TD
-    A[Schema Registry Metrics] --> B[Usage by Version]
-    A --> C[Validation Performance]
-    A --> D[Compatibility Failures]
-    A --> E[Schema Evolution]
-    
-    B --> B1[Active Schemas: 15]
-    B --> B2[Legacy Versions: 3]
-    
-    C --> C1[Avg Validation Time: 45ms]
-    C --> C2[99th Percentile: 120ms]
-    
-    D --> D1[Failed Validations: 2.1%]
-    D --> D2[Compatibility Issues: 0.3%]
-    
-    E --> E1[Schema Updates/Month: 4]
-    E --> E2[Breaking Changes: 0]
-```
-
-### Governança de Esquemas
-
-#### Processo de Aprovação
-1. **Proposta de Esquema**: Criação de pull request com nova versão
-2. **Validação Automática**: Verificação de compatibilidade e sintaxe
-3. **Revisão Técnica**: Aprovação pela equipa de arquitetura
-4. **Testes de Integração**: Validação em ambiente de teste
-5. **Deployment Gradual**: Rollout em fases (dev→qa→prod)
-
-#### Responsabilidades
-| **Papel** | **Responsabilidades** |
-|-----------|----------------------|
-| Schema Owner | Definição e evolução de esquemas específicos |
-| Data Team | Governança geral e políticas de compatibilidade |
-| DevOps Team | Deployment e monitorização do registry |
-| QA Team | Validação de compatibilidade e testes |
-
-### Ferramentas e Tecnologias
-
-#### Stack Tecnológica
-- **Confluent Schema Registry**: Para esquemas Kafka/Avro
-- **JSON Schema**: Para validação de payload REST
-- **GitLab CI/CD**: Automação de deployment de esquemas
-- **Flyway**: Versionamento de esquemas de base de dados
-- **Grafana**: Monitorização e alertas
-
-#### Configuração de Ambiente
-```properties
-# application.yml
-schema:
-  registry:
-    url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
-    auth:
-      username: ${SCHEMA_REGISTRY_USER}
-      password: ${SCHEMA_REGISTRY_PASSWORD}
-    cache:
-      size: 1000
-      ttl: 300s
-    validation:
-      strict_mode: true
-      timeout: 30s
-```
+- **Armazenamento**: Tabela `schema_version_history` para rastreamento
+- **Integração CI/CD**: Validação automática de compatibilidade
+- **Monitorização**: Métricas de utilização e performance
+- **Ferramentas**: Confluent Schema Registry, JSON Schema, Flyway
 
 Esta implementação assegura um controlo rigoroso da evolução de esquemas, mantendo a compatibilidade e facilitando a manutenção das regras de validação ao longo do tempo.
